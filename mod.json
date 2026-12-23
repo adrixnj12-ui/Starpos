@@ -1,0 +1,9 @@
+{
+    "geode": "6.0.0",
+    "gd": { "android": "2.2091", "win": "2.2091" },
+    "id": "usuario.startpos-percent",
+    "name": "StartPos Percent",
+    "version": "v1.0.0",
+    "developer": "usuario",
+    "description": "Muestra el % del StartPos en la pantalla de Level Complete."
+}
