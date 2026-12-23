@@ -9,21 +9,41 @@ class $modify(SPPlayLayer, PlayLayer) {
     struct Fields {
         float startPercent = 0.f;
         bool pending = true;
+        bool hit = false;
+        int frames = 0;
+        int hitFrames = 0;
     };
+
+    static void onModify(auto& self) {
+        // Detectar el toque antes de que el noclip lo bloquee
+        (void) self.setHookPriorityPre("PlayLayer::destroyPlayer", Priority::VeryEarly);
+    }
 
     void resetLevel() {
         PlayLayer::resetLevel();
         m_fields->pending = true;
+        m_fields->hit = false;
+        m_fields->frames = 0;
+        m_fields->hitFrames = 0;
+    }
+
+    void destroyPlayer(PlayerObject* player, GameObject* object) {
+        // El juego usa un pincho falso al empezar; no cuenta
+        if (object != m_anticheatSpike) m_fields->hit = true;
+        PlayLayer::destroyPlayer(player, object);
     }
 
     void postUpdate(float dt) {
         PlayLayer::postUpdate(dt);
-        // Leer el % en el primer fotograma, ya colocado en el StartPos
         if (m_fields->pending && !m_isPracticeMode) {
             m_fields->startPercent = this->getCurrentPercent();
             m_fields->pending = false;
-            log::info("Inicio en {}%", m_fields->startPercent);
         }
+        if (!m_hasCompletedLevel) {
+            m_fields->frames++;
+            if (m_fields->hit) m_fields->hitFrames++;
+        }
+        m_fields->hit = false;
     }
 };
 
@@ -46,23 +66,30 @@ class $modify(SPEndLevelLayer, EndLevelLayer) {
         EndLevelLayer::customSetup();
 
         auto play = static_cast<SPPlayLayer*>(PlayLayer::get());
-        if (!play || play->m_isPracticeMode) return;
-
-        int percent = static_cast<int>(play->m_fields->startPercent);
-        log::info("Pantalla final, inicio {}%", percent);
-        if (percent <= 0) return;
+        if (!play) return;
 
         auto time = findLabel(this, "Time");
         if (!time) return;
 
-        auto text = fmt::format("StartPos: {}%", percent);
-        auto label = CCLabelBMFont::create(text.c_str(), time->getFntFile());
-        label->setScale(time->getScale());
-        label->setPosition({
-            time->getPositionX(),
-            time->getPositionY() - time->getScaledContentSize().height
-        });
-        label->setID("startpos-label"_spr);
-        time->getParent()->addChild(label, time->getZOrder());
+        float y = time->getPositionY();
+        auto addLine = [&](std::string const& text) {
+            y -= time->getScaledContentSize().height;
+            auto label = CCLabelBMFont::create(text.c_str(), time->getFntFile());
+            label->setScale(time->getScale());
+            label->setPosition({ time->getPositionX(), y });
+            time->getParent()->addChild(label, time->getZOrder());
+        };
+
+        int percent = static_cast<int>(play->m_fields->startPercent);
+        if (!play->m_isPracticeMode && percent > 0) {
+            addLine(fmt::format("StartPos: {}%", percent));
+        }
+
+        int frames = play->m_fields->frames;
+        int hits = play->m_fields->hitFrames;
+        if (frames > 0 && hits > 0) {
+            float accuracy = 100.f * (frames - hits) / frames;
+            addLine(fmt::format("Noclip: {:.2f}%", accuracy));
+        }
     }
 };
